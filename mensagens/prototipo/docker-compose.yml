@@ -1,0 +1,159 @@
+# ATLAS Mensagens - protótipo distribuído (projeto de Sistemas Distribuídos)
+# Sobe: Traefik, autenticação, gateways (escaláveis), NATS x3 e Cassandra x3.
+#
+#   docker compose up -d
+#   docker compose up -d --scale gateway=3   (padrão já é 3)
+#
+name: atlas-mensagens
+
+x-cassandra-env: &cassandra-env
+  CASSANDRA_CLUSTER_NAME: atlas
+  CASSANDRA_SEEDS: cassandra1
+  CASSANDRA_ENDPOINT_SNITCH: SimpleSnitch
+  # Memória reduzida para caber 3 nós em um notebook (Docker Desktop / WSL2)
+  MAX_HEAP_SIZE: 512M
+  HEAP_NEWSIZE: 128M
+  JVM_EXTRA_OPTS: -Dcassandra.skip_wait_for_gossip_to_settle=0
+
+x-cassandra-health: &cassandra-health
+  test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' > /dev/null 2>&1"]
+  interval: 10s
+  timeout: 10s
+  retries: 30
+  start_period: 60s
+
+x-nats-cmd: &nats-routes "nats://nats1:6222,nats://nats2:6222,nats://nats3:6222"
+
+services:
+
+  # ------------------------------------------------------------------
+  # Entrada
+  # ------------------------------------------------------------------
+  traefik:
+    image: traefik:v3.1
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --api.insecure=true
+      - --log.level=WARN
+    ports:
+      - "8080:80"     # aplicação (HTTP + WebSocket)
+      - "8081:8080"   # painel do Traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # ------------------------------------------------------------------
+  # Autenticação (papel do backend do ATLAS no protótipo)
+  # ------------------------------------------------------------------
+  auth:
+    build: ./servicos/auth
+    environment:
+      TOKEN_TTL_SECONDS: "28800"
+    volumes:
+      - auth-data:/data
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/auth`)
+      - traefik.http.routers.auth.entrypoints=web
+      - traefik.http.services.auth.loadbalancer.server.port=8000
+
+  # ------------------------------------------------------------------
+  # Gateways de chat (sem estado, escaláveis)
+  # ------------------------------------------------------------------
+  gateway:
+    build: ./servicos/gateway
+    deploy:
+      replicas: 3
+    environment:
+      STORE: cassandra
+      CASSANDRA_HOSTS: cassandra1,cassandra2,cassandra3
+      CASSANDRA_KEYSPACE: atlas_chat
+      CONSISTENCY: ${CONSISTENCY:-QUORUM}
+      NATS_URL: nats://nats1:4222,nats://nats2:4222,nats://nats3:4222
+      PRESENCE_REPLICAS: "3"
+      JWKS_URL: http://auth:8000/auth/jwks
+    depends_on:
+      auth:
+        condition: service_started
+      schema:
+        condition: service_completed_successfully
+      nats1:
+        condition: service_started
+      nats2:
+        condition: service_started
+      nats3:
+        condition: service_started
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gateway.rule=PathPrefix(`/api`) || PathPrefix(`/ws`)
+      - traefik.http.routers.gateway.entrypoints=web
+      - traefik.http.services.gateway.loadbalancer.server.port=8000
+
+  # ------------------------------------------------------------------
+  # NATS (pub/sub + JetStream para presença), 3 nós com Raft
+  # ------------------------------------------------------------------
+  nats1:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data", "--server_name", "nats1", "--cluster_name", "atlas",
+              "--cluster", "nats://0.0.0.0:6222", "--routes", *nats-routes, "-m", "8222"]
+    volumes: [nats1-data:/data]
+  nats2:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data", "--server_name", "nats2", "--cluster_name", "atlas",
+              "--cluster", "nats://0.0.0.0:6222", "--routes", *nats-routes, "-m", "8222"]
+    volumes: [nats2-data:/data]
+  nats3:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data", "--server_name", "nats3", "--cluster_name", "atlas",
+              "--cluster", "nats://0.0.0.0:6222", "--routes", *nats-routes, "-m", "8222"]
+    volumes: [nats3-data:/data]
+
+  # ------------------------------------------------------------------
+  # Cassandra, 3 nós sem líder (sobem em sequência para evitar
+  # bootstrap simultâneo)
+  # ------------------------------------------------------------------
+  cassandra1:
+    image: cassandra:4.1
+    environment: *cassandra-env
+    healthcheck: *cassandra-health
+    mem_limit: 1400m
+    volumes: [cassandra1-data:/var/lib/cassandra]
+  cassandra2:
+    image: cassandra:4.1
+    environment: *cassandra-env
+    healthcheck: *cassandra-health
+    mem_limit: 1400m
+    volumes: [cassandra2-data:/var/lib/cassandra]
+    depends_on:
+      cassandra1:
+        condition: service_healthy
+  cassandra3:
+    image: cassandra:4.1
+    environment: *cassandra-env
+    healthcheck: *cassandra-health
+    mem_limit: 1400m
+    volumes: [cassandra3-data:/var/lib/cassandra]
+    depends_on:
+      cassandra2:
+        condition: service_healthy
+
+  # Cria keyspace e tabelas quando os 3 nós estão prontos (roda uma vez)
+  schema:
+    image: cassandra:4.1
+    depends_on:
+      cassandra3:
+        condition: service_healthy
+    volumes:
+      - ./cassandra/schema.cql:/schema.cql:ro
+    entrypoint: ["sh", "-c", "until cqlsh cassandra1 -f /schema.cql; do echo 'aguardando Cassandra...'; sleep 5; done"]
+    restart: "no"
+
+volumes:
+  auth-data:
+  nats1-data:
+  nats2-data:
+  nats3-data:
+  cassandra1-data:
+  cassandra2-data:
+  cassandra3-data:

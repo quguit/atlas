@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Resultados dos experimentos (gerados localmente)
+mensagens/experimentos/resultados/
+
+# LaTeX (arquivos auxiliares)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+
+# Sistema
+.DS_Store
+Thumbs.db

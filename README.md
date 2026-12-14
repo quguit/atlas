@@ -2,11 +2,17 @@
 
 **ATLAS** — _Acompanhamento e Rastreabilidade de Atividades_ — é um sistema centralizado de gerenciamento de tarefas, documentos e planejamento desenvolvido para a Pró-Reitoria de Pesquisa, Pós-Graduação, Criação e Inovação (PPGCI) da Universidade Federal do Recôncavo da Bahia (UFRB).
 
-[![Status](https://img.shields.io/badge/status-development-yellow)](https://github.com/seu-usuario/atlas-ppgci)
+[![Status](https://img.shields.io/badge/status-development-yellow)](https://github.com/quguit/atlas)
 [![Python](https://img.shields.io/badge/python-3.11+-blue)](https://www.python.org/)
 [![React](https://img.shields.io/badge/react-18%2B-61dafb)](https://react.dev/)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 [![UFRB](https://img.shields.io/badge/UFRB-Cruz%20das%20Almas%2C%20BA-darkblue)](#sobre)
+
+---
+
+> 🧪 **Quer testar o protótipo do Módulo de Mensagens?** Ele é independente do
+> restante do projeto e sobe com um único `docker compose`. Siga
+> [`mensagens/README.md`](./mensagens/README.md).
 
 ---
 
@@ -129,11 +135,14 @@ Deploy:
 
 ## ⚡ Quick Start (Docker Compose)
 
+> ⚠️ Em construção: o `docker-compose.yml` da raiz e o backend ainda não estão
+> prontos. Para algo que já roda, use o [Módulo de Mensagens](./mensagens/README.md).
+
 ### 1. Clone o repositório
 
 ```bash
-git clone https://github.com/seu-usuario/atlas-ppgci.git
-cd atlas-ppgci
+git clone https://github.com/quguit/atlas.git
+cd atlas
 ```
 
 ### 2. Configure variáveis de ambiente
@@ -181,134 +190,26 @@ Senha:     (defina durante criação)
 ## 🏗️ Estrutura do Projeto
 
 ```
-atlas-ppgci/
-├── backend/                      # FastAPI + SQLAlchemy
-│   ├── app/
-│   │   ├── api/                  # Rotas (v1)
-│   │   │   ├── usuario.py
-│   │   │   ├── projeto.py
-│   │   │   ├── tarefa.py
-│   │   │   ├── documento.py
-│   │   │   ├── relatorio.py
-│   │   │   └── __init__.py
-│   │   ├── models/               # SQLAlchemy models
-│   │   │   ├── usuario.py
-│   │   │   ├── projeto.py
-│   │   │   ├── tarefa.py
-│   │   │   ├── documento.py
-│   │   │   ├── atividade.py
-│   │   │   ├── permissao.py
-│   │   │   └── log.py
-│   │   ├── schemas/              # Pydantic (request/response)
-│   │   │   ├── usuario.py
-│   │   │   ├── tarefa.py
-│   │   │   └── __init__.py
-│   │   ├── services/             # Lógica de negócio
-│   │   │   ├── usuario_service.py
-│   │   │   ├── tarefa_service.py
-│   │   │   ├── permissao_service.py
-│   │   │   └── __init__.py
-│   │   ├── crud/                 # Database operations
-│   │   │   ├── usuario_crud.py
-│   │   │   ├── tarefa_crud.py
-│   │   │   └── __init__.py
-│   │   ├── auth/
-│   │   │   ├── jwt_handler.py
-│   │   │   ├── permissions.py
-│   │   │   └── __init__.py
-│   │   ├── utils/
-│   │   │   ├── storage.py
-│   │   │   ├── audit.py
-│   │   │   ├── email.py
-│   │   │   └── helpers.py
-│   │   ├── database.py
-│   │   ├── config.py
-│   │   ├── main.py               # FastAPI app
-│   │   └── __init__.py
-│   ├── alembic/                  # Database migrations
-│   │   ├── versions/
-│   │   ├── env.py
-│   │   ├── script.py.mako
-│   │   └── alembic.ini
-│   ├── tests/
-│   │   ├── conftest.py
-│   │   ├── test_usuario.py
-│   │   ├── test_tarefa.py
-│   │   ├── test_permissoes.py
-│   │   └── __init__.py
-│   ├── requirements.txt
-│   ├── Dockerfile
-│   ├── .env.example
-│   └── README.md
-│
-├── frontend/                     # React + TypeScript
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Layout/
-│   │   │   ├── Navbar/
-│   │   │   ├── Sidebar/
-│   │   │   ├── Kanban/
-│   │   │   ├── TaskCard/
-│   │   │   ├── DocumentUpload/
-│   │   │   ├── Dashboard/
-│   │   │   └── __init__.ts
-│   │   ├── pages/
-│   │   │   ├── Login.tsx
-│   │   │   ├── Dashboard.tsx
-│   │   │   ├── Projetos.tsx
-│   │   │   ├── ProjetoDetalhe.tsx
-│   │   │   ├── Tarefas.tsx
-│   │   │   ├── Documentos.tsx
-│   │   │   └── Relatorios.tsx
-│   │   ├── hooks/
-│   │   │   ├── useAuth.ts
-│   │   │   ├── useTarefas.ts
-│   │   │   ├── usePermissoes.ts
-│   │   │   └── __init__.ts
-│   │   ├── store/
-│   │   │   ├── authStore.ts
-│   │   │   ├── tarefasStore.ts
-│   │   │   └── __init__.ts
-│   │   ├── types/
-│   │   │   └── index.ts
-│   │   ├── api/
-│   │   │   ├── client.ts
-│   │   │   ├── endpoints.ts
-│   │   │   └── __init__.ts
-│   │   ├── styles/
-│   │   │   ├── globals.css
-│   │   │   └── theme.css
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   ├── public/
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── tailwind.config.js
-│   ├── Dockerfile
-│   ├── .env.example
-│   └── README.md
-│
-├── docs/                         # Documentação
-│   ├── MODELO_COMPLETO.md
-│   ├── ARQUITETURA.md
-│   ├── API_DOCS.md
-│   ├── DATABASE.md
-│   └── DEPLOYMENT.md
-│
-├── .github/
-│   ├── workflows/
-│   │   ├── backend-tests.yml
-│   │   ├── frontend-build.yml
-│   │   └── deploy.yml
-│   └── CONTRIBUTING.md
-│
+atlas/
+├── backend/          # FastAPI + SQLAlchemy + Alembic (esqueleto, em construção)
+├── frontend/         # React + Vite (esqueleto, em construção)
+├── mensagens/        # Módulo de Mensagens: protótipo distribuído, experimentos e artigo
+│   ├── prototipo/    #   sobe sozinho com docker compose
+│   ├── experimentos/ #   experimentos E1–E6
+│   └── artigo/       #   artigo em LaTeX (SBC)
+├── docs/             # Documentação
+│   ├── api/
+│   ├── casos-de-uso/
+│   ├── der/
+│   ├── prototipos/   #   protótipo navegável (HTML) e imagens das telas
+│   └── regras-de-negocio/
 ├── docker-compose.yml
-├── docker-compose.prod.yml
-├── Makefile
-├── README.md                     # Este arquivo
-├── LICENSE
-└── .gitignore
+├── README.md
+└── LICENSE
 ```
+
+> `backend/` e `frontend/` ainda são esqueletos. A parte executável hoje é o
+> **módulo de mensagens**: veja [`mensagens/README.md`](./mensagens/README.md).
 
 ---
 
@@ -562,8 +463,8 @@ Template: Clique em "New Issue" → escolha "Bug Report"
 
 - **Gerente do Projeto**: Pró-reitora de Pesquisa, Pós-Graduação, Criação e Inovação
 - **Tech Lead**: Guilherme (Developer)
-- **Issues**: [GitHub Issues](https://github.com/seu-usuario/atlas-ppgci/issues)
-- **Discussões**: [GitHub Discussions](https://github.com/seu-usuario/atlas-ppgci/discussions)
+- **Issues**: [GitHub Issues](https://github.com/quguit/atlas/issues)
+- **Discussões**: [GitHub Discussions](https://github.com/quguit/atlas/discussions)
 - **Email**: suporte@atlas-ppgci.ufrb.edu.br (futuro)
 
 ---

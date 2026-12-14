@@ -1,0 +1,682 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+
+% ---------------------------------------------------------------------
+% Pacotes adicionais
+% ---------------------------------------------------------------------
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+
+% Algoritmos em português
+\floatname{algorithm}{Algoritmo}
+\renewcommand{\listalgorithmname}{Lista de Algoritmos}
+\renewcommand{\algorithmicrequire}{\textbf{Entrada:}}
+\renewcommand{\algorithmicensure}{\textbf{Saída:}}
+\renewcommand{\algorithmicif}{\textbf{se}}
+\renewcommand{\algorithmicthen}{\textbf{então}}
+\renewcommand{\algorithmicelse}{\textbf{senão}}
+\renewcommand{\algorithmicfor}{\textbf{para}}
+\renewcommand{\algorithmicforall}{\textbf{para cada}}
+\renewcommand{\algorithmicdo}{\textbf{faça}}
+\renewcommand{\algorithmicwhile}{\textbf{enquanto}}
+\renewcommand{\algorithmicreturn}{\textbf{retorne}}
+\renewcommand{\algorithmicprocedure}{\textbf{procedimento}}
+\renewcommand{\algorithmicfunction}{\textbf{função}}
+\renewcommand{\algorithmicloop}{\textbf{repita}}
+\algrenewcommand\algorithmicindent{1.2em}
+
+% Marca o que ainda depende dos experimentos. Antes da entrega final,
+% nenhuma ocorrência de \pendente deve sobrar no texto.
+\newcommand{\pendente}[1]{\textcolor{red}{\textbf{[PENDENTE: #1]}}}
+
+\sloppy
+
+\title{ATLAS Mensagens: arquitetura de um sistema de mensageria\\
+  distribuído com replicação por quórum e criptografia de ponta a ponta}
+
+\author{Guilherme \pendente{sobrenome}\inst{1}}
+
+\address{Centro de Ciências Exatas e Tecnológicas (CETEC)\\
+  Universidade Federal do Recôncavo da Bahia (UFRB)\\
+  Cruz das Almas -- BA -- Brasil
+  \email{\pendente{e-mail}}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  This paper presents the architecture, algorithms and experimental evaluation
+  of ATLAS Mensagens, a distributed instant messaging module for ATLAS, a
+  platform that tracks the activities of administrative units at the Federal
+  University of Recôncavo da Bahia. Stateless WebSocket gateways route messages
+  through a NATS publish/subscribe cluster and persist them in a three-node
+  Apache Cassandra cluster with quorum reads and writes. Messages are
+  end-to-end encrypted with libsodium. The design guarantees that no
+  acknowledged message is lost, through a write-before-deliver rule,
+  idempotent retries and cursor-based synchronization.
+  \pendente{one sentence with the main measured results: p95 latency, recovery
+  time after a gateway failure and behaviour with one Cassandra node down}.
+\end{abstract}
+
+\begin{resumo}
+  Este artigo apresenta a arquitetura, os algoritmos e a avaliação
+  experimental do ATLAS Mensagens, módulo de mensageria instantânea
+  distribuída do ATLAS, plataforma de acompanhamento das ações dos núcleos da
+  Universidade Federal do Recôncavo da Bahia. Gateways WebSocket sem estado
+  roteiam as mensagens por um cluster \textit{publish/subscribe} NATS e as
+  persistem em um cluster Apache Cassandra de três nós, com leitura e escrita
+  em quórum. As mensagens são cifradas de ponta a ponta com a libsodium. O
+  projeto garante que nenhuma mensagem confirmada se perde, por meio da regra
+  ``gravar antes de entregar'', de reenvios idempotentes e da sincronização
+  por cursor. \pendente{uma frase com os principais resultados medidos:
+  latência p95, tempo de recuperação após a queda de um gateway e
+  comportamento com um nó do Cassandra fora}.
+\end{resumo}
+
+% =====================================================================
+\section{Introdução}
+% =====================================================================
+
+O ATLAS (Acompanhamento e Rastreabilidade de Atividades) é uma plataforma em
+desenvolvimento para acompanhar as ações dos cerca de doze núcleos
+administrativos da UFRB, com foco inicial na PPGCI. O sistema registra quem
+executou, quem está executando e quem deixou de executar cada ação, além das
+mudanças de prazo ao longo dos ciclos anuais. A comunicação entre os
+servidores envolvidos nessas ações, porém, acontece hoje fora da plataforma,
+o que separa a conversa do registro da atividade.
+
+Este trabalho propõe o ATLAS Mensagens, um módulo de mensageria instantânea
+integrado à plataforma e construído como um sistema distribuído. O projeto
+responde aos requisitos de um sistema semelhante ao WhatsApp: comunicação em
+tempo real, síncrona e assíncrona, autenticação, criptografia de ponta a ponta
+e persistência em uma base de dados distribuída e replicada, sem um servidor
+de banco centralizado no caminho das mensagens.
+
+As contribuições deste trabalho são:
+\begin{itemize}
+  \item uma arquitetura em camadas, com gateways sem estado, roteamento por
+    \textit{publish/subscribe} e armazenamento replicado sem nó líder
+    (Seção~\ref{sec:arquitetura});
+  \item um conjunto de algoritmos de envio, entrega e sincronização que
+    garante que nenhuma mensagem confirmada ao remetente se perde, mesmo com
+    a queda de um nó em qualquer camada (Seção~\ref{sec:algoritmos});
+  \item uma avaliação experimental de latência, escalabilidade, tolerância a
+    falhas e custo da consistência em um protótipo implantado com
+    contêineres (Seções~\ref{sec:metodologia} e~\ref{sec:resultados}).
+\end{itemize}
+
+O restante do artigo está organizado da seguinte forma. A
+Seção~\ref{sec:fundamentacao} apresenta os conceitos e trabalhos
+relacionados. A Seção~\ref{sec:arquitetura} descreve a arquitetura, e a
+Seção~\ref{sec:algoritmos}, os algoritmos. A Seção~\ref{sec:implementacao}
+trata da implementação; a Seção~\ref{sec:metodologia}, da metodologia de
+avaliação; e a Seção~\ref{sec:resultados}, dos resultados. A
+Seção~\ref{sec:conclusao} conclui o trabalho.
+
+% =====================================================================
+\section{Fundamentação e trabalhos relacionados}\label{sec:fundamentacao}
+% =====================================================================
+
+\subsection{Replicação e consistência por quórum}
+
+Em sistemas replicados, cada dado é mantido em $N$ réplicas. Uma escrita é
+considerada concluída quando $W$ réplicas a confirmam, e uma leitura consulta
+$R$ réplicas. Quando
+\begin{equation}
+  R + W > N,
+  \label{eq:quorum}
+\end{equation}
+todo conjunto de leitura intersecta todo conjunto de escrita, e a leitura
+encontra ao menos uma cópia da escrita mais recente. A ideia remonta à votação
+ponderada de \cite{gifford1979weighted} e é a base da consistência ajustável
+do Dynamo \cite{decandia2007dynamo} e do Apache Cassandra
+\cite{lakshman2010cassandra}. Com $N=3$ e $R=W=2$ (nível QUORUM), o sistema
+tolera a falha de uma réplica sem perder dados nem devolver leituras
+desatualizadas.
+
+O Cassandra herda do Dynamo a organização sem nó líder: qualquer nó aceita
+requisições e as encaminha às réplicas responsáveis pela partição, definidas
+por \textit{hashing} consistente. A pertinência ao cluster é mantida por um
+protocolo de \textit{gossip}, e a detecção de falhas usa o detector
+$\varphi$-\textit{accrual} \cite{hayashibara2004phi}. Para operações que
+exigem atomicidade, como ``inserir se não existir'', o Cassandra oferece
+transações leves (LWT), implementadas sobre o Paxos \cite{lamport2001paxos}.
+
+\subsection{Consenso, tempo e o teorema CAP}
+
+O teorema CAP \cite{gilbert2002cap} mostra que, durante uma partição de rede,
+um sistema precisa escolher entre consistência e disponibilidade.
+\cite{brewer2012cap} observa que essa escolha pode ser feita por operação, e
+não para o sistema inteiro. O Cassandra permite exatamente isso, ao definir o
+nível de consistência em cada leitura ou escrita.
+
+Para manter um estado replicado coerente com líder, o algoritmo Raft
+\cite{ongaro2014raft} elege um líder por maioria e replica um log de
+operações; um cluster de três nós tolera a falha de um. O NATS JetStream, usado
+neste trabalho como \textit{broker}, emprega o Raft para replicar seus fluxos
+\cite{natsdocs}. Quanto à ordenação de eventos, \cite{lamport1978time} mostra
+que relógios físicos não bastam para estabelecer causalidade e propõe relógios
+lógicos, discussão retomada na Seção~\ref{sec:ordenacao}. Uma visão geral
+desses conceitos está em \cite{vansteen2023ds} e \cite{kleppmann2017ddia}.
+
+\subsection{Mensageria em produção e criptografia de ponta a ponta}
+
+O Discord armazenou suas mensagens no Cassandra, particionadas por canal, e
+relatou crescer de 12 nós em 2017 para 177 nós em 2022, com trilhões de
+mensagens \cite{ingram2023discord}. A empresa depois migrou para o ScyllaDB,
+compatível com o Cassandra, para reduzir a variação de latência. O modelo de
+dados deste trabalho segue a mesma ideia de partição por conversa.
+
+O protocolo Signal, adotado pelo WhatsApp, combina um acordo de chaves inicial
+com o \textit{Double Ratchet} \cite{perrin2016ratchet}, que renova as chaves a
+cada mensagem e oferece sigilo futuro. Sua segurança foi analisada formalmente
+por \cite{cohngordon2017signal}. Este trabalho adota um esquema mais simples,
+com chaves estáticas sobre Curve25519 \cite{bernstein2006curve25519} e as
+primitivas da NaCl/libsodium \cite{bernstein2012nacl}, e deixa o Signal como
+evolução (Seção~\ref{sec:conclusao}).
+
+% =====================================================================
+\section{Arquitetura proposta}\label{sec:arquitetura}
+% =====================================================================
+
+A arquitetura, mostrada na Figura~\ref{fig:arquitetura}, tem quatro camadas:
+o cliente, a entrada (balanceador), o serviço de mensagens replicado e a
+plataforma ATLAS, representada no protótipo pelo seu serviço de
+autenticação. O serviço de mensagens é independente do
+restante do ATLAS: os dois se comunicam apenas pelo token de autenticação e
+por eventos, e o banco PostgreSQL do ATLAS não participa do caminho das
+mensagens.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    caixa/.style={draw, rounded corners=2pt, align=center, minimum height=9mm,
+                  inner sep=3pt, fill=white},
+    seta/.style={-{Stealth[length=2mm]}, thick},
+    grupo/.style={draw, rounded corners=4pt, inner sep=6pt},
+  ]
+  \node[caixa, minimum width=52mm] (cli) at (0,0)
+    {Cliente (Python)\\ \footnotesize cifra e decifra com libsodium};
+  \node[caixa, minimum width=52mm, below=6mm of cli] (lb)
+    {Balanceador (Traefik)\\ \footnotesize TLS e distribuição das conexões};
+
+  \node[caixa, minimum width=22mm, below=12mm of lb, xshift=-26mm] (g1) {Gateway 1};
+  \node[caixa, minimum width=22mm, right=3mm of g1] (g2) {Gateway 2};
+  \node[caixa, minimum width=22mm, right=3mm of g2] (g3) {Gateway 3};
+
+  \node[caixa, minimum width=34mm, below=9mm of g1, xshift=6mm] (cas)
+    {Cassandra (3 nós)\\ \footnotesize RF $=3$, QUORUM};
+  \node[caixa, minimum width=34mm, right=4mm of cas] (nats)
+    {NATS JetStream (3 nós)\\ \footnotesize Raft, \textit{pub/sub}};
+
+  \begin{scope}[on background layer]
+  \node[grupo, fit=(g1)(g3)(cas)(nats), dashed,
+        label={[font=\footnotesize\bfseries, anchor=south west]north west:Serviço de mensagens}] (svc) {};
+  \end{scope}
+
+  \node[caixa, minimum width=28mm, right=16mm of g3] (auth)
+    {Autenticação\\ \footnotesize JWT RS256};
+  \begin{scope}[on background layer]
+  \node[grupo, fit=(auth), fill=gray!10,
+        label={[font=\footnotesize\bfseries, anchor=south west]north west:ATLAS}] (atl) {};
+  \end{scope}
+
+  \draw[seta] (cli) -- (lb);
+  \draw[seta] (lb.south) -- (svc.north -| lb.south);
+  \draw[seta] (lb.east) -| ([xshift=6mm]atl.north);
+  \draw[seta] (g3) -- (auth);
+  \coordinate (bus) at ($(g2.south)!0.5!(g2.south |- cas.north)$);
+  \draw[thick] (g1.south) |- (bus) -| (g3.south);
+  \draw[thick] (g2.south) -- (bus);
+  \draw[seta] (cas.north |- bus) -- (cas.north);
+  \draw[seta] (nats.north |- bus) -- (nats.north);
+\end{tikzpicture}
+\caption{Arquitetura do protótipo. O serviço de mensagens (tracejado) não
+  depende do banco do ATLAS; a ligação com a plataforma se dá pela validação
+  local do JWT emitido pelo serviço de autenticação.}
+\label{fig:arquitetura}
+\end{figure}
+
+\textbf{Cliente.} Mantém uma conexão WebSocket \cite{rfc6455} com um
+gateway, cifra e decifra as mensagens e guarda uma fila local de envios ainda
+não confirmados. A chave privada do usuário é gerada e mantida apenas no
+cliente. No protótipo, o cliente é uma biblioteca Python, usada tanto por um
+chat de terminal quanto pelo gerador de carga dos experimentos; a interface
+web do ATLAS usará o mesmo protocolo.
+
+\textbf{Gateways de chat.} São réplicas idênticas de um serviço FastAPI que
+mantêm as conexões WebSocket, validam o token JWT \cite{rfc7519} com a chave
+pública do ATLAS, gravam as mensagens e as publicam no \textit{broker}. Os
+gateways são \textbf{sem estado}: guardam em memória apenas as conexões
+abertas, e qualquer um deles pode cair ou ser adicionado sem perda de dados.
+
+\textbf{Broker NATS.} Roteia mensagens entre gateways por assuntos: o gateway
+ao qual o usuário $u$ está conectado assina o assunto \texttt{user.$u$}, e
+qualquer gateway entrega a $u$ publicando nesse assunto. Um repositório
+chave--valor do JetStream guarda a presença dos usuários com prazo de
+expiração. O \textit{broker} não é a fonte da verdade: as mensagens já estão
+persistidas antes de serem publicadas.
+
+\textbf{Banco de mensagens.} Um cluster Cassandra de três nós com fator de
+replicação 3 armazena mensagens, conversas, membros, cursores de confirmação e
+chaves públicas. Leituras e escritas usam o nível QUORUM.
+
+\textbf{Integração com o ATLAS.} O login é o do ATLAS: o serviço de
+autenticação emite tokens JWT assinados com RS256 e publica a chave pública,
+que os gateways usam para validar os tokens localmente. No projeto completo,
+eventos de entrada e saída de membros de um núcleo atualizarão os canais de
+grupo, e mensagens não lidas gerarão avisos pelo sistema de notificações do
+ATLAS; essa integração por eventos não faz parte do protótipo.
+
+% =====================================================================
+\section{Algoritmos}\label{sec:algoritmos}
+% =====================================================================
+
+Esta seção descreve os algoritmos implementados no protótipo. Os mecanismos
+fornecidos pelas ferramentas utilizadas, como o consenso Raft do NATS e o
+\textit{gossip} do Cassandra, são apenas usados e foram descritos na
+Seção~\ref{sec:fundamentacao}.
+
+\subsection{Envio: gravar antes de entregar}
+
+O princípio central do sistema é que uma mensagem só é confirmada ao
+remetente depois de persistida em quórum. Assim, uma falha posterior pode
+atrasar a entrega, mas não perder a mensagem. O Algoritmo~\ref{alg:envio}
+descreve o tratamento de um envio no gateway.
+
+Cada mensagem carrega um identificador $\mathit{cid}$ gerado pelo cliente. Se
+a conexão cair antes da confirmação, o cliente reenvia com o mesmo
+$\mathit{cid}$. A tabela de deduplicação, escrita com uma transação leve
+(LWT), garante que o reenvio reutilize o mesmo identificador de mensagem
+$\mathit{mid}$. Como a gravação no Cassandra é uma operação de
+\textit{upsert} pela chave primária, regravar a mesma mensagem com o mesmo
+$\mathit{mid}$ é idempotente, inclusive no caso em que a primeira tentativa
+registrou a deduplicação mas falhou ao gravar a mensagem.
+
+\begin{algorithm}[ht]
+\caption{Tratamento de um envio no gateway}\label{alg:envio}
+\begin{algorithmic}[1]
+\Require remetente $u$, conversa $c$, identificador do cliente $\mathit{cid}$,
+  texto cifrado $x$ e \textit{nonce} $n$
+\Procedure{Enviar}{$u, c, \mathit{cid}, x, n$}
+  \If{$u \notin \Call{Membros}{c}$}
+    \State \Return \Call{Erro}{não autorizado}
+  \EndIf
+  \State $\mathit{mid} \gets \Call{NovoTimeUUID}{\,}$
+  \State $(\mathit{aplicado}, \mathit{mid}_0) \gets
+    \Call{InserirSeNaoExiste}{\mathit{dedup}, (u, \mathit{cid}), \mathit{mid}}$
+    \Comment{LWT}
+  \If{\textbf{não} $\mathit{aplicado}$}
+    \State $\mathit{mid} \gets \mathit{mid}_0$ \Comment{reenvio: reutiliza o identificador}
+  \EndIf
+  \State $b \gets \Call{MesDe}{\mathit{mid}}$
+  \State \Call{Gravar}{$\mathit{mensagens}, (c, b, \mathit{mid}), (u, x, n)$, QUORUM}
+    \Comment{\textit{upsert} idempotente}
+  \State \Call{Confirmar}{$u, \mathit{cid}, \mathit{mid}$} \Comment{remetente vê ``enviado''}
+  \ForAll{$v \in \Call{Membros}{c} \setminus \{u\}$}
+    \State \Call{Publicar}{\texttt{user.}$v$, $(c, \mathit{mid}, u, x, n)$}
+  \EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+A entrega resultante é \textit{pelo menos uma vez}: em um reenvio, a mesma
+mensagem pode ser publicada duas vezes. O cliente destinatário descarta
+mensagens cujo $\mathit{mid}$ já recebeu, o que torna o efeito final
+equivalente a uma única entrega.
+
+\subsection{Roteamento e entrega em tempo real}
+
+O Algoritmo~\ref{alg:conexao} mostra o ciclo de vida de uma conexão no
+gateway. Ao assinar o assunto \texttt{user.$u$}, o gateway passa a receber
+tudo o que for publicado para $u$, independentemente de qual gateway recebeu
+o envio original. Nenhum gateway precisa conhecer os demais, o que permite
+adicionar ou remover réplicas sem configuração.
+
+\begin{algorithm}[ht]
+\caption{Conexão de um usuário a um gateway}\label{alg:conexao}
+\begin{algorithmic}[1]
+\Procedure{AoConectar}{$s$} \Comment{$s$: conexão WebSocket}
+  \State $t \gets \Call{PrimeiraMensagem}{s}$
+  \State $u \gets \Call{ValidarJWT}{t}$
+  \State \Call{Assinar}{\texttt{user.}$u$} \Comment{cada $m$ recebido vai para $s$}
+  \State \Call{MarcarPresenca}{$u$, \textit{ttl}} \Comment{renovada periodicamente}
+  \While{$s$ aberta}
+    \State $r \gets \Call{Receber}{s}$
+    \If{$r$ é envio} \State \Call{Enviar}{$u, r.c, r.\mathit{cid}, r.x, r.n$}
+    \ElsIf{$r$ é confirmação} \State \Call{AvancarCursor}{$u, r.c, r.\mathit{tipo}, r.\mathit{mid}$}
+    \EndIf
+  \EndWhile
+  \State \Call{CancelarAssinatura}{\texttt{user.}$u$}
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Sincronização por cursor}
+
+Para cada par (conversa, membro), o sistema guarda dois cursores: o
+identificador da última mensagem entregue e o da última lida. Como os
+identificadores são ordenados no tempo, tudo o que precede o cursor está
+entregue (ou lido). Isso substitui o registro do estado de cada mensagem para
+cada membro por uma única escrita por confirmação.
+
+O cliente envia periodicamente (a cada 2~s) o maior identificador já
+recebido em cada conversa, de modo que o cursor só avança; o gateway grava o
+cursor e avisa o remetente (confirmação de ``entregue'').
+O Algoritmo~\ref{alg:sincronizacao} é executado pelo cliente a cada
+(re)conexão e implementa a comunicação assíncrona: mensagens
+enviadas enquanto o destinatário estava offline já estão persistidas e são
+buscadas a partir do cursor.
+
+\begin{algorithm}[ht]
+\caption{Sincronização do cliente após (re)conexão}\label{alg:sincronizacao}
+\begin{algorithmic}[1]
+\Procedure{Sincronizar}{$u$}
+  \ForAll{$c \in \Call{ConversasDe}{u}$}
+    \State $k \gets \Call{Cursor}{c, u, \text{entregue}}$
+    \Repeat
+      \State $L \gets \Call{Buscar}{c, \mathit{mid} > k, \text{lote}}$ \Comment{leitura em QUORUM}
+      \ForAll{$m \in L$ \textbf{em ordem crescente de} $\mathit{mid}$}
+        \If{$m.\mathit{mid}$ ainda não recebido}
+          \State $p \gets \Call{Decifrar}{m}$
+          \State \Call{Exibir}{$p$}
+        \EndIf
+      \EndFor
+      \If{$L \neq \emptyset$}
+        \State $k \gets \max_{m \in L} m.\mathit{mid}$
+        \State \Call{ConfirmarEntrega}{$c, k$}
+      \EndIf
+    \Until{$L = \emptyset$}
+  \EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Reconexão com espera exponencial e \textit{jitter}}
+
+Quando um gateway cai, todos os seus clientes perdem a conexão ao mesmo tempo.
+Se reconectassem imediatamente, sobrecarregariam os gateways restantes. O
+cliente espera um tempo aleatório entre zero e um teto que dobra a cada
+tentativa (\textit{full jitter}) \cite{brooker2015backoff}:
+\begin{equation}
+  t_k = \mathrm{aleatório}\bigl(0,\ \min(T_{\max},\ t_0 \cdot 2^{k})\bigr),
+\end{equation}
+em que $k$ é o número da tentativa; no protótipo, $t_0 = 0{,}1$~s e
+$T_{\max} = 2$~s. A queda de um gateway é detectada por \textit{heartbeat}
+do WebSocket: o cliente envia um \textit{ping} a cada 2~s e considera a
+conexão perdida se o \textit{pong} não chegar em 3~s. Após reconectar, o cliente executa o
+Algoritmo~\ref{alg:sincronizacao} e reenvia os itens da fila local, que o
+Algoritmo~\ref{alg:envio} trata de forma idempotente.
+
+\subsection{Criptografia de ponta a ponta}
+
+Cada usuário gera no navegador um par de chaves X25519
+\cite{bernstein2006curve25519}; apenas a chave pública é enviada ao
+servidor. Em conversas 1:1, o remetente cifra com \texttt{crypto\_box}
+(X25519, XSalsa20 e Poly1305), que também autentica a origem
+\cite{bernstein2012nacl}. Em grupos, um membro gera uma chave simétrica, que é
+cifrada separadamente com a chave pública de cada membro; as mensagens são
+cifradas uma única vez com \texttt{crypto\_secretbox} e levam a versão da
+chave usada. Quando um membro sai do grupo, uma nova versão da chave deve ser gerada e
+distribuída apenas aos que permanecem, de modo que quem saiu não leia
+mensagens futuras; o esquema de versões está no modelo de dados, mas a troca
+automática de chave não foi implementada no protótipo.
+
+O servidor nunca recebe o texto em claro das conversas, mas tem acesso aos
+metadados (quem conversa com quem e quando). Essa escolha é coerente com o
+ATLAS, que é um sistema de monitoramento: os comentários e o histórico das
+ações, que formam o registro institucional, permanecem fora da criptografia
+de ponta a ponta.
+
+\subsection{Ordenação das mensagens}\label{sec:ordenacao}
+
+O identificador $\mathit{mid}$ é um \textit{timeuuid} gerado pelo gateway que
+recebe a mensagem, a partir do seu relógio físico sincronizado por NTP.
+Mensagens de um mesmo remetente mantêm a ordem, pois o cliente só envia a
+próxima após a confirmação da anterior. Entre remetentes distintos, a
+diferença entre os relógios de dois gateways pode inverter mensagens enviadas
+quase simultaneamente. Como apontado por \cite{lamport1978time}, relógios
+físicos não capturam a causalidade; uma alternativa é um contador por
+conversa ou relógios lógicos, discutida como trabalho futuro.
+
+% =====================================================================
+\section{Implementação}\label{sec:implementacao}
+% =====================================================================
+
+O protótipo usa a mesma linguagem do \textit{backend} do ATLAS: os gateways e
+o serviço de autenticação são aplicações FastAPI (Python 3.11,
+\textit{asyncio}), que acessam o Cassandra pelo \texttt{cassandra-driver} e o
+NATS pelo \texttt{nats-py}. O cliente é uma biblioteca Python que usa
+\texttt{websockets} para a conexão e PyNaCl, a interface Python da libsodium,
+para a criptografia. Todo o ambiente é descrito em um arquivo Docker Compose,
+com cada nó em um contêiner, o que permite interromper nós individualmente
+durante os testes. Para caber em um único computador, cada nó do Cassandra
+roda com 512~MB de \textit{heap}. A Tabela~\ref{tab:conteineres} resume a
+implantação. O código está disponível no
+GitHub\footnote{\url{https://github.com/quguit/atlas/tree/main/mensagens}
+\pendente{o repositório é privado: torná-lo público ou retirar esta nota}}.
+
+\begin{table}[ht]
+\centering
+\caption{Contêineres do protótipo}
+\label{tab:conteineres}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Componente & Instâncias & Tecnologia \\
+\midrule
+Gateway de chat & 3 & FastAPI 0.115, Python 3.11 \\
+\textit{Broker} & 3 & NATS 2.10 com JetStream \\
+Banco de mensagens & 3 & Apache Cassandra 4.1 \\
+Balanceador & 1 & Traefik 3.1 \\
+Autenticação & 1 & FastAPI, JWT RS256, SQLite \\
+Cliente e gerador de carga & -- & Python, \texttt{websockets}, PyNaCl \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O modelo de dados segue a orientação do Cassandra de projetar as tabelas a
+partir das consultas \cite{cassandradocs}. A Tabela~\ref{tab:dados} lista as
+tabelas e suas chaves de partição. As mensagens são particionadas por
+conversa e por mês, o que limita o tamanho de cada partição.
+
+\begin{table}[ht]
+\centering
+\caption{Tabelas do banco de mensagens}
+\label{tab:dados}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tabela & Chave de partição & Finalidade \\
+\midrule
+\texttt{messages\_by\_conversation} & conversa, mês & histórico ordenado \\
+\texttt{message\_dedup} & remetente & deduplicação de reenvios \\
+\texttt{conversations\_by\_user} & usuário & lista de conversas \\
+\texttt{members\_by\_conversation} & conversa & membros \\
+\texttt{receipts\_by\_conversation} & conversa & cursores de entrega e leitura \\
+\texttt{public\_keys} & usuário & diretório de chaves \\
+\texttt{group\_keys} & conversa & chave de grupo por membro \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Metodologia de avaliação}\label{sec:metodologia}
+% =====================================================================
+
+Os experimentos foram executados em uma única máquina, um
+\pendente{processador} com 16~GB de RAM, Windows \pendente{versão} e Docker
+Desktop \pendente{versão} sobre WSL2, com \pendente{CPUs e memória disponíveis
+para o Docker}. A carga foi gerada por um gerador próprio, escrito com a
+mesma biblioteca cliente, que simula pares de usuários trocando mensagens
+cifradas em conversas 1:1. Como remetente e destinatário executam no mesmo
+processo, a latência de ponta a ponta é medida com um único relógio, sem erro
+de sincronização. Cada execução tem \pendente{5}~s de aquecimento, descartados,
+seguidos de \pendente{25}~s de medição, e cada configuração foi repetida
+\pendente{2} vezes (\pendente{3} no E3). São relatados os percentis p50, p95 e
+p99 e, entre repetições, a média com intervalo de confiança de 95\%. A
+Tabela~\ref{tab:experimentos} resume os experimentos.
+
+\begin{table}[ht]
+\centering
+\caption{Experimentos realizados}
+\label{tab:experimentos}
+\begin{tabular}{@{}llp{5.6cm}@{}}
+\toprule
+Id & Objetivo & Procedimento \\
+\midrule
+E1 & Latência sob carga & 10, 50, 100 e 200 usuários, 1 mensagem/s cada \\
+E2 & Escalabilidade & Vazão em laço fechado, 60 usuários, com 1, 2 e 3 gateways \\
+E3 & Queda de gateway & \texttt{docker kill} de um gateway na metade da medição \\
+E4 & Queda de nós do banco & 0, 1 e 2 nós do Cassandra parados durante toda a medição \\
+E5 & Custo da consistência & 50 usuários com níveis ONE, QUORUM e ALL \\
+E6 & Custo da criptografia & Tempo de cifrar e decifrar no cliente \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A latência de ponta a ponta vai do envio pelo remetente, incluindo a
+cifragem, até o recebimento e a decifragem pelo destinatário; a latência de
+confirmação vai do envio até o ``enviado'', isto é, até a mensagem estar
+gravada em quórum. Ao fim de cada execução, uma auditoria compara as
+mensagens confirmadas com as gravadas no banco e com as recebidas pelos
+destinatários (por \textit{push} ou pela sincronização por cursor), contando
+mensagens perdidas, não entregues e duplicadas. No E3 mede-se também o tempo
+de reconexão de cada cliente afetado. No E4 os nós são parados de forma
+ordenada (\texttt{docker compose stop}). No E5, o nível de consistência vale
+para as leituras e gravações comuns; a escrita condicional de deduplicação
+usa sempre o nível SERIAL, baseado em Paxos.
+
+% =====================================================================
+\section{Resultados e discussão}\label{sec:resultados}
+% =====================================================================
+
+% As tabelas e figuras abaixo vêm de experimentos/run_all.py: copie as pastas
+% experimentos/resultados/<data-hora>/tabelas e .../figuras para a pasta
+% resultados/ deste artigo (ver artigo/README.md).
+\newcommand{\resultado}[2]{\IfFileExists{#1}{#2}{\pendente{falta o arquivo \detokenize{#1}}}}
+
+\subsection{Latência e escalabilidade (E1 e E2)}
+
+\begin{figure}[ht]
+\centering
+\resultado{resultados/figuras/e1_latencia.pdf}{%
+  \includegraphics[width=.62\textwidth]{resultados/figuras/e1_latencia.pdf}}
+\caption{Latência de ponta a ponta por número de usuários simultâneos (E1).}
+\label{fig:e1}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Latência sob carga (E1), média $\pm$ IC 95\% entre repetições}
+\label{tab:e1}
+\resultado{resultados/tabelas/e1_latencia.tex}{%
+  \resizebox{\textwidth}{!}{\input{resultados/tabelas/e1_latencia.tex}}}
+\end{table}
+
+\pendente{interpretar o E1: como p50, p95 e p99 variam com a carga e onde a
+latência começa a crescer}
+
+\begin{table}[ht]
+\centering
+\caption{Vazão em laço fechado por número de gateways (E2)}
+\label{tab:e2}
+\resultado{resultados/tabelas/e2_vazao.tex}{\input{resultados/tabelas/e2_vazao.tex}}
+\end{table}
+
+\pendente{interpretar o E2: se a vazão cresce com mais gateways ou se o
+gargalo está no Cassandra ou na própria máquina, já que todos os nós
+compartilham os mesmos núcleos}
+
+\subsection{Tolerância a falhas (E3 e E4)}
+
+\begin{table}[ht]
+\centering
+\caption{Comportamento sob falhas. ``Perdidas'' conta mensagens confirmadas
+  ao remetente e ausentes do banco; ``Não entregues'', as que não chegaram ao
+  destinatário nem pela sincronização por cursor.}
+\label{tab:falhas}
+\resultado{resultados/tabelas/e3_e4_falhas.tex}{%
+  \resizebox{\textwidth}{!}{\input{resultados/tabelas/e3_e4_falhas.tex}}}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\resultado{resultados/figuras/e3_linha_do_tempo.pdf}{%
+  \includegraphics[width=.7\textwidth]{resultados/figuras/e3_linha_do_tempo.pdf}}
+\caption{Uma execução do E3: mensagens entregues por segundo antes e depois do
+  \textit{kill} de um gateway, desconexões e mensagens recuperadas pelo
+  cursor.}
+\label{fig:e3}
+\end{figure}
+
+\pendente{interpretar E3 e E4: tempo de reconexão, ausência (ou não) de
+perdas e duplicatas gravadas; com 2 nós fora, as escritas em QUORUM são
+recusadas, o que mostra a escolha por consistência discutida na
+Seção~\ref{sec:fundamentacao}}
+
+\subsection{Custo da consistência e da criptografia (E5 e E6)}
+
+\begin{figure}[ht]
+\centering
+\resultado{resultados/figuras/e5_consistencia.pdf}{%
+  \includegraphics[width=.55\textwidth]{resultados/figuras/e5_consistencia.pdf}}
+\caption{Latência de confirmação por nível de consistência (E5).}
+\label{fig:e5}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Custo das operações de criptografia no cliente (E6)}
+\label{tab:e6}
+\resultado{resultados/tabelas/e6_cripto.tex}{\input{resultados/tabelas/e6_cripto.tex}}
+\end{table}
+
+\pendente{interpretar E5 e E6: diferença entre ONE, QUORUM e ALL e quanto a
+criptografia pesa em relação à latência total}
+
+\subsection{Ameaças à validade}
+
+Todos os nós executam em uma única máquina, de modo que a latência de rede
+entre eles é artificialmente baixa e as falhas simuladas não incluem
+partições de rede reais. Os resultados indicam o comportamento relativo da
+arquitetura, e não o desempenho esperado em uma implantação distribuída em
+várias máquinas.
+
+% =====================================================================
+\section{Conclusão}\label{sec:conclusao}
+% =====================================================================
+
+Este trabalho apresentou o ATLAS Mensagens, um sistema de mensageria
+distribuído integrado a uma plataforma institucional da UFRB. A combinação de
+gateways sem estado, roteamento por \textit{publish/subscribe} e
+armazenamento replicado em quórum, junto com a regra de gravar antes de
+entregar, os reenvios idempotentes e a sincronização por cursor, permite
+tolerar a falha de um nó em qualquer camada sem perder mensagens confirmadas.
+\pendente{retomar em uma ou duas frases os principais números da
+Seção~\ref{sec:resultados}}
+
+Como limitações, o esquema de criptografia não oferece sigilo futuro, cada
+usuário usa um único dispositivo, a ordem entre remetentes depende da
+sincronização dos relógios e o balanceador é um ponto único de falha no
+protótipo. Como trabalhos futuros, destacam-se a adoção do protocolo Signal
+\cite{perrin2016ratchet,cohngordon2017signal}, a ordenação total por conversa
+com relógios lógicos, a implantação em várias máquinas e a avaliação do
+ScyllaDB como alternativa ao Cassandra \cite{ingram2023discord}.
+
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}
