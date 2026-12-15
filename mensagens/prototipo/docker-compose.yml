@@ -30,7 +30,7 @@ services:
   # Entrada
   # ------------------------------------------------------------------
   traefik:
-    image: traefik:v3.1
+    image: traefik:v3.6
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false

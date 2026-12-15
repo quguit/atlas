@@ -29,7 +29,7 @@ Cliente Python ──WebSocket──► Traefik ──► Gateway 1 │ Gateway 
 
 | Componente | Tecnologia | Instâncias |
 |---|---|---|
-| Balanceador | Traefik 3.1 | 1 |
+| Balanceador | Traefik 3.6 | 1 |
 | Autenticação | FastAPI + SQLite, JWT RS256 com JWKS | 1 |
 | Gateway de chat | FastAPI, `cassandra-driver`, `nats-py` | 3 (escalável) |
 | Broker | NATS 2.10 com JetStream | 3 |
