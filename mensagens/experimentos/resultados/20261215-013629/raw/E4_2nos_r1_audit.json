@@ -1,0 +1,18 @@
+{
+  "label": "E4_2nos",
+  "rep": 1,
+  "n_users": 50,
+  "audit_complete": false,
+  "acked": 0,
+  "lost_durable": 0,
+  "not_delivered": 0,
+  "duplicate_pushes": 0,
+  "duplicate_stored": 0,
+  "config": {
+    "warmup": 5,
+    "duration": 25,
+    "rate": 1.0,
+    "closed_loop": false,
+    "fault_at": null
+  }
+}

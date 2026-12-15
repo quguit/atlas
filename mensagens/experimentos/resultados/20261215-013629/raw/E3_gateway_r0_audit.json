@@ -1,0 +1,18 @@
+{
+  "label": "E3_gateway",
+  "rep": 0,
+  "n_users": 50,
+  "audit_complete": true,
+  "acked": 1500,
+  "lost_durable": 0,
+  "not_delivered": 0,
+  "duplicate_pushes": 0,
+  "duplicate_stored": 0,
+  "config": {
+    "warmup": 5,
+    "duration": 25,
+    "rate": 1.0,
+    "closed_loop": false,
+    "fault_at": 17.5
+  }
+}

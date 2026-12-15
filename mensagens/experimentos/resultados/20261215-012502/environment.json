@@ -1,0 +1,18 @@
+{
+  "python": "3.14.2 (main, Oct 28 2026, 19:03:49) [GCC 13.3.0]",
+  "platform": "Linux-6.8.0-1070-azure-x86_64-with-glibc2.39",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "profile": "mini",
+  "params": {
+    "warmup": 5,
+    "duration": 25,
+    "reps": 2,
+    "fault_reps": 3,
+    "db_reps": 2
+  },
+  "started": "2026-12-15T01:25:02.158136",
+  "docker": "29.9.2-2",
+  "docker_info": "CPUs=4 Mem=16770469888 OS=Ubuntu 24.04.5 LTS (containerized)",
+  "images": "CONTAINER                      REPOSITORY                TAG                 PLATFORM            IMAGE ID            SIZE                CREATED\natlas-mensagens-auth-1         atlas-mensagens-auth      latest              linux/amd64         560335bb11cd        282MB               9 minutes ago\natlas-mensagens-cassandra1-1   cassandra                 4.1                 linux/amd64         bd831e795776        500MB               12 days ago\natlas-mensagens-cassandra2-1   cassandra                 4.1                 linux/amd64         bd831e795776        500MB               12 days ago\natlas-mensagens-cassandra3-1   cassandra                 4.1                 linux/amd64         bd831e795776        500MB               12 days ago\natlas-mensagens-gateway-1      atlas-mensagens-gateway   latest              linux/amd64         3113794a1e4b        306MB               9 minutes ago\natlas-mensagens-gateway-2      atlas-mensagens-gateway   latest              linux/amd64         3113794a1e4b        306MB               9 minutes ago\natlas-mensagens-gateway-3      atlas-mensagens-gateway   latest              linux/amd64         3113794a1e4b        306MB               9 minutes ago\natlas-mensagens-nats1-1        nats                      2.10-alpine         linux/amd64         b83efabe3e7d        38.7MB              10 months ago\natlas-mensagens-nats2-1        nats                      2.10-alpine         linux/amd64         b83efabe3e7d        38.7MB              10 months ago\natlas-mensagens-nats3-1        nats                      2.10-alpine         linux/amd64         b83efabe3e7d        38.7MB              10 months ago\natlas-mensagens-schema-1       cassandra                 4.1                 linux/amd64         bd831e795776        500MB               12 days ago\natlas-mensagens-traefik-1      traefik                   v3.1                linux/amd64         74d72c7a1345        231MB               2 years ago\n"
+}

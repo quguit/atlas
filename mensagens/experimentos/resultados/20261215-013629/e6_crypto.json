@@ -1,0 +1,33 @@
+{
+  "message_bytes": 256,
+  "box_encrypt": {
+    "us_mean": 5.132488210001611,
+    "us_stdev": 0.6562924847667724,
+    "rounds": 5,
+    "ops_per_round": 20000
+  },
+  "box_decrypt": {
+    "us_mean": 3.2171314899960635,
+    "us_stdev": 0.07287276979807643,
+    "rounds": 5,
+    "ops_per_round": 20000
+  },
+  "secretbox_encrypt": {
+    "us_mean": 5.013358250007514,
+    "us_stdev": 0.42299121553985086,
+    "rounds": 5,
+    "ops_per_round": 20000
+  },
+  "secretbox_decrypt": {
+    "us_mean": 3.2119440099950225,
+    "us_stdev": 0.16719935150924015,
+    "rounds": 5,
+    "ops_per_round": 20000
+  },
+  "box_new_shared_key": {
+    "us_mean": 40.56584770000882,
+    "us_stdev": 2.7521667601902604,
+    "rounds": 5,
+    "ops_per_round": 2000
+  }
+}

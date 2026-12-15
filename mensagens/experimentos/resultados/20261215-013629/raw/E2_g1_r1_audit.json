@@ -1,0 +1,18 @@
+{
+  "label": "E2_g1",
+  "rep": 1,
+  "n_users": 60,
+  "audit_complete": true,
+  "acked": 17210,
+  "lost_durable": 0,
+  "not_delivered": 0,
+  "duplicate_pushes": 0,
+  "duplicate_stored": 0,
+  "config": {
+    "warmup": 5,
+    "duration": 25,
+    "rate": 1.0,
+    "closed_loop": true,
+    "fault_at": null
+  }
+}
