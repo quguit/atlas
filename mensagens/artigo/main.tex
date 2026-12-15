@@ -516,16 +516,16 @@ Tabela & Chave de partição & Finalidade \\
 \section{Metodologia de avaliação}\label{sec:metodologia}
 % =====================================================================
 
-Os experimentos foram executados em uma única máquina, um
-\pendente{processador} com 16~GB de RAM, Windows \pendente{versão} e Docker
-Desktop \pendente{versão} sobre WSL2, com \pendente{CPUs e memória disponíveis
-para o Docker}. A carga foi gerada por um gerador próprio, escrito com a
+Os experimentos foram executados em uma única máquina virtual na nuvem
+(GitHub Codespaces, hospedada no Microsoft Azure), com 4 vCPUs x86-64, 16~GB
+de RAM, Ubuntu 24.04.5 LTS (\textit{kernel} Linux 6.8) e Docker 29.9.2. Todos
+os contêineres e o gerador de carga (Python 3.14) compartilharam essa mesma
+máquina. A carga foi gerada por um gerador próprio, escrito com a
 mesma biblioteca cliente, que simula pares de usuários trocando mensagens
 cifradas em conversas 1:1. Como remetente e destinatário executam no mesmo
 processo, a latência de ponta a ponta é medida com um único relógio, sem erro
-de sincronização. Cada execução tem \pendente{5}~s de aquecimento, descartados,
-seguidos de \pendente{25}~s de medição, e cada configuração foi repetida
-\pendente{2} vezes (\pendente{3} no E3). São relatados os percentis p50, p95 e
+de sincronização. Cada execução tem 5~s de aquecimento, descartados, seguidos de 25~s de
+medição; cada configuração foi repetida 2 vezes, e o E3, 3 vezes. São relatados os percentis p50, p95 e
 p99 e, entre repetições, a média com intervalo de confiança de 95\%. A
 Tabela~\ref{tab:experimentos} resume os experimentos.
 
@@ -649,9 +649,12 @@ criptografia pesa em relação à latência total}
 
 \subsection{Ameaças à validade}
 
-Todos os nós executam em uma única máquina, de modo que a latência de rede
-entre eles é artificialmente baixa e as falhas simuladas não incluem
-partições de rede reais. Os resultados indicam o comportamento relativo da
+Todos os nós executam em uma única máquina virtual de 4 vCPUs, que também
+executa o gerador de carga. Assim, a latência de rede entre os nós é
+artificialmente baixa, os processos disputam os mesmos núcleos de CPU e as
+falhas simuladas não incluem partições de rede reais. O número de
+repetições, limitado pelo prazo, também é pequeno, o que alarga os
+intervalos de confiança. Os resultados indicam o comportamento relativo da
 arquitetura, e não o desempenho esperado em uma implantação distribuída em
 várias máquinas.
 
