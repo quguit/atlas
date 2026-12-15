@@ -1,0 +1,10 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Falha & Erros (\%) & p95 (ms) & Reconexão (s) & Perdidas & Não entregues & Dupl. gravadas \\
+\midrule
+Nenhuma (referência) & 0,00 & 11,5 & -- & 0/3000 & 0 & 0 \\
+1 gateway (\textit{kill}) & 0,00 & 16,0 & 0,87 & 0/4499 & 0 & 0 \\
+1 nó do Cassandra & 0,00 & 10,4 & -- & 0/3000 & 0 & 0 \\
+2 nós do Cassandra & 100,00 & -- & -- & 0/0 & 0 & 0 \\
+\bottomrule
+\end{tabular}

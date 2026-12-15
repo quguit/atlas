@@ -96,8 +96,12 @@ def aggregate(runs: list[dict]) -> dict[str, dict]:
     for label, rs in by.items():
         a = {"reps": len(rs)}
         for k in keys:
-            m, h = ci95([float(r[k]) for r in rs])
+            vals = [float(r[k]) for r in rs]
+            m, h = ci95(vals)
             a[k], a[k + "_ci"] = m, h
+            ok = [v for v in vals if v == v]
+            a[k + "_min"] = min(ok) if ok else float("nan")
+            a[k + "_max"] = max(ok) if ok else float("nan")
         a["lost_total"] = sum(r["lost_durable"] for r in rs)
         a["not_delivered_total"] = sum(r["not_delivered"] for r in rs)
         a["dup_push_total"] = sum(r["duplicate_pushes"] for r in rs)
@@ -113,7 +117,15 @@ def f(x, nd=1) -> str:
 
 
 def pm(a: dict, k: str, nd=1) -> str:
-    return f"{f(a[k], nd)} $\\pm$ {f(a[k + '_ci'], nd)}"
+    """Média e, entre colchetes, menor e maior valor entre as repetições."""
+    if a["reps"] < 2:
+        return f(a[k], nd)
+    return f"{f(a[k], nd)} [{f(a[k + '_min'], nd)}; {f(a[k + '_max'], nd)}]"
+
+
+def yerr(rows, k):
+    """Barras de erro do menor ao maior valor entre repetições."""
+    return [[a[k] - a[k + "_min"] for a in rows], [a[k + "_max"] - a[k] for a in rows]]
 
 
 def write_tables(agg: dict, out: Path, e6: dict | None) -> None:
@@ -195,7 +207,7 @@ def write_figures(agg: dict, raw: Path, out: Path) -> None:
         fig, ax = plt.subplots(figsize=(5, 3))
         xs = [n for n, _ in rows]
         for k, mk, ls in (("e2e_p50", "o", "-"), ("e2e_p95", "s", "--"), ("e2e_p99", "^", ":")):
-            ax.errorbar(xs, [a[k] for _, a in rows], yerr=[a[k + "_ci"] for _, a in rows],
+            ax.errorbar(xs, [a[k] for _, a in rows], yerr=yerr([a for _, a in rows], k),
                         marker=mk, linestyle=ls, color="black", capsize=3,
                         label=k.split("_")[1])
         ax.set_xlabel("Usuários simultâneos (1 msg/s cada)")
@@ -211,7 +223,7 @@ def write_figures(agg: dict, raw: Path, out: Path) -> None:
     if rows:
         fig, ax = plt.subplots(figsize=(4, 3))
         ax.bar([str(g) for g, _ in rows], [a["throughput"] for _, a in rows],
-               yerr=[a["throughput_ci"] for _, a in rows], color="0.6", edgecolor="black",
+               yerr=yerr([a for _, a in rows], "throughput"), color="0.6", edgecolor="black",
                capsize=4)
         ax.set_xlabel("Gateways")
         ax.set_ylabel("Vazão (mensagens/s)")
@@ -229,7 +241,7 @@ def write_figures(agg: dict, raw: Path, out: Path) -> None:
         for j, (k, hatch, name) in enumerate((("ack_p50", "", "confirmação p50"),
                                               ("ack_p95", "//", "confirmação p95"))):
             ax.bar(x + (j - .5) * .38, [rows[c][k] for c in cls], .38,
-                   yerr=[rows[c][k + "_ci"] for c in cls], color="0.75" if j == 0 else "0.45",
+                   yerr=yerr([rows[c] for c in cls], k), color="0.75" if j == 0 else "0.45",
                    edgecolor="black", hatch=hatch, capsize=3, label=name)
         ax.set_xticks(x, cls)
         ax.set_ylabel("Latência (ms)")
