@@ -89,7 +89,7 @@ async def scale_gateways(url: str, n: int, consistency: str = "QUORUM",
         args.append("--force-recreate")
     compose(*args, "gateway", env={"CONSISTENCY": consistency})
     await asyncio.sleep(3)
-    await wait_gateways(url, n, consistency)
+    await wait_gateways(url, n, consistency, timeout=300)
 
 
 async def wait_cassandra(n_up: int = 3, timeout: float = 400) -> None:
@@ -137,8 +137,10 @@ async def main() -> None:
     (out / "environment.json").write_text(json.dumps(env_info, indent=2))
     log(f"resultados em {out}")
 
-    await scale_gateways(url, 3)
-    await wait_cassandra()
+    log("aguardando o Cassandra (3 nós) e os gateways ficarem prontos...")
+    await wait_cassandra(timeout=900)
+    compose("up", "-d", "--no-build", env={"CONSISTENCY": "QUORUM"})   # religa o que tiver caído
+    await wait_gateways(url, 3, "QUORUM", timeout=600)
 
     pool = UserPool(url, 200)
     log("criando 200 usuários de carga e suas conversas...")
